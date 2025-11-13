@@ -1,0 +1,621 @@
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { Badge } from "@/components/ui/badge";
+import {
+  CircleCheck,
+  Download,
+  Edit,
+  Mail,
+  Phone,
+  School,
+  ServerCrash,
+} from "lucide-react";
+import { useState } from "react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import UpdateApplicantStatusDialog from "../UpdateApplicantStatusDialog";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { _clientjobService } from "@/services/client/AppliedApplicantsService";
+import { Spinner } from "@/components/ui/spinner";
+import { getAge } from "@/helpers/dateFormatter";
+import { formatDate } from "@/helpers/dateFormatter";
+import DownloadSelectionDialog from "../DownloadSelectionDialog";
+import { IDownloadSingleApplicantRequest } from "@/models/clientModels/IAppliedApplicant";
+import { toast } from "sonner";
+import ApplicantUploads from "./ApplicantUploads";
+import { AxiosError } from "axios";
+import { cn } from "@/lib/utils";
+import BasicTextEditor from "@/applicants/shared/BasicTextEditor/BasicTextEditor";
+
+// ApplicantProfile.ts
+export interface ApplicantProfile {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  country: string;
+  bio: string;
+  skills: string[];
+  experience: Array<{
+    jobTitle: string;
+    company: string;
+    startDate: string;
+    endDate: string;
+    responsibilities: string;
+  }>;
+  education: Array<{
+    institution: string;
+    degree: string;
+    startDate: string;
+    endDate: string;
+  }>;
+  languages: Array<{
+    language: string;
+    speakingFluencyRating: number;
+    listeningFluencyRating: number;
+    writingFluencyRating: number;
+    fluency: string; // e.g., "Native", "Fluent", "Intermediate", "Basic"
+    certification: string;
+  }>;
+  uploadedFiles: Array<{
+    fileName: string;
+    urlPath: string;
+  }>;
+  portfolio: Array<{
+    projectTitle: string;
+    projectLink: string;
+    description: string;
+  }>;
+  socials: {
+    linkedIn?: string;
+    github?: string;
+    twitter?: string;
+  };
+}
+
+type Props = {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  jobId: number | null;
+  jobTitle: string;
+  applicantIdToView: string | null;
+};
+
+const ApplicantDetailModal = ({
+  isOpen,
+  onOpenChange,
+  jobId,
+  jobTitle,
+  applicantIdToView,
+}: Props) => {
+  const [isUpdateStatusDialogOpen, setIsUpdateStatusDialogOpen] =
+    useState(false);
+
+  // Holds the ID of the applicant to be updated
+  const [selectedApplicantToUpdate, setSelectedApplicantToUpdate] = useState<
+    string | null
+  >(null);
+
+  const {
+    data: applicantDetail,
+    isLoading,
+    error,
+  } = useQuery({
+    queryFn: () =>
+      _clientjobService.getAppliedApplicantDetailById(jobId, applicantIdToView),
+    queryKey: ["applicantDetail", applicantIdToView],
+    refetchOnWindowFocus: false,
+    enabled: jobId != null && applicantIdToView != null,
+  });
+
+  const handleDownloadFile = (id: number) => {
+    // _clientjobService.downloadApplicantUploads(id);
+    downloadUploadedDocumentMutation.mutate(id);
+  };
+
+  const downloadUploadedDocumentMutation = useMutation({
+    mutationFn: _clientjobService.downloadApplicantUploads,
+    onSuccess: (response) => {
+      toast.success("Downloaded successfully");
+    },
+    onError: (error: AxiosError<{ message: string }>) => {
+      toast.error(error?.response?.data.message);
+    },
+  });
+
+  const [isDownloadSelectionModalOpen, setIsDownloadSelectionModalOpen] =
+    useState(false);
+
+  const downloadResumeMutation = useMutation({
+    mutationFn: (param: {
+      request: IDownloadSingleApplicantRequest;
+      downloadType: "single" | "multiple";
+      fileName: string;
+    }) =>
+      _clientjobService.downloadSingleApplicantResume(
+        param.request,
+        param.fileName
+      ),
+    onSuccess: (response) => {
+      toast.success("Downloaded Successfully!");
+    },
+    onError: (error: any) => {
+      toast.error(error.response.data.message);
+    },
+  });
+
+  const [resumeToDownloadOption, setResumeToDownloadOption] = useState<
+    "auto" | "raw" | "both" | undefined
+  >(undefined);
+
+  const handleDownloadResume = (selectedOption: "auto" | "raw" | "both") => {
+    const fileName = `${jobTitle}_ApplicantsResume_${new Date().toLocaleDateString(
+      "en-US",
+      {
+        month: "numeric",
+        day: "numeric",
+        year: "numeric",
+      }
+    )}`;
+    setResumeToDownloadOption(selectedOption);
+    if (selectedOption == "auto" && applicantIdToView != null) {
+      const applicantResumeToDownload: IDownloadSingleApplicantRequest = {
+        jobId: jobId,
+        applicantId: applicantIdToView,
+        includeAutoGenerated: true,
+        includeRawResume: false,
+      };
+      downloadResumeMutation.mutate({
+        request: applicantResumeToDownload,
+        downloadType: "single",
+        fileName: fileName,
+      });
+    } else if (selectedOption == "raw" && applicantIdToView != null) {
+      const applicantResumeToDownload: IDownloadSingleApplicantRequest = {
+        jobId: jobId,
+        applicantId: applicantIdToView,
+        includeAutoGenerated: false,
+        includeRawResume: true,
+      };
+      downloadResumeMutation.mutate({
+        request: applicantResumeToDownload,
+        downloadType: "single",
+        fileName: fileName,
+      });
+    } else {
+      if (applicantIdToView != null) {
+        const applicantResumeToDownload: IDownloadSingleApplicantRequest = {
+          jobId: jobId,
+          applicantId: applicantIdToView,
+          includeAutoGenerated: true,
+          includeRawResume: true,
+        };
+        downloadResumeMutation.mutate({
+          request: applicantResumeToDownload,
+          downloadType: "single",
+          fileName: fileName,
+        });
+      }
+    }
+  };
+
+  const getStatusLabel = (status: string | undefined) => {
+    switch (status) {
+      case "ActiveFile":
+        return "Active File";
+      case "Applied":
+        return "For Review";
+      default:
+        return status;
+    }
+  };
+  const getStatusBadge = (status: string | undefined) => {
+    return (
+      <Badge
+        className={cn("w-fit text-xs font-semibold rounded p-1 px-2 ", {
+          "bg-blue-100 text-blue-800": status == "Invited",
+          "bg-yellow-100 text-yellow-800": status == "Applied",
+          "bg-green-100 text-green-800": status == "Hired",
+          "bg-purple-100 text-purple-800": status == "ActiveFile",
+          "bg-red-100 text-red-800": status == "Failed",
+        })}
+      >
+        {getStatusLabel(status)}
+      </Badge>
+    );
+  };
+
+  // if (isLoading)
+  //   return (
+  //     <div className="h-[calc(100vh-90px)] flex flex-col justify-center items-center bg-background border border-border mt-1 rounded-md shadow-sm">
+  //       <div>Loading</div>
+  //       <Spinner size={"large"} />
+  //     </div>
+  //   );
+
+  // if (error?.name == "AxiosError") {
+  //   // if (error.message.includes("401")) {
+  //   //   window.location.href = "/";
+  //   //   return;
+  //   // }
+  //   console.log("error: ", error);
+  //   return <p>Couldn't get profile. Error: {error.message}</p>;
+  // }
+
+  // if (applicantData)
+  return (
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[900px]">
+        {isLoading && (
+          <div className="h-[calc(100vh-190px)] flex flex-col justify-center items-center bg-background border border-border mt-1 rounded-md shadow-sm">
+            <div>Loading</div>
+            <Spinner size={"large"} />
+          </div>
+        )}
+
+        {error && (
+          <div className="flex flex-col justify-center items-center">
+            <ServerCrash className="text-destructive w-10 h-10" />
+            <h3>{error.message}. Please try again later</h3>
+          </div>
+        )}
+
+        {applicantDetail && (
+          <ScrollArea
+            className="h-[calc(100vh-85px)]  bg-background border border-border mt-3 rounded-md shadow-sm "
+            viewportRef={null}
+          >
+            <div className=" px-6 pt-3 flex justify-between items-center ">
+              <div className="flex flex-col gap-y-3">
+                <div className="flex items-center gap-4">
+                  <Avatar
+                    style={{ width: "75px", height: "75px" }}
+                    // className="absolute bottom-[-35px] left-[20px]"
+                    className=""
+                  >
+                    <AvatarImage
+                      src={applicantDetail.avatarFilePath}
+                      alt="@shadcn"
+                    />
+                    <AvatarFallback className="font-semibold">
+                      {applicantDetail.firstName[0].toUpperCase()}
+                      {applicantDetail.lastName[0].toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+
+                  <div className="flex flex-col">
+                    <h3 className="text-xl font-bold text-muted-foreground">
+                      {applicantDetail.firstName} {applicantDetail.lastName}{" "}
+                      {applicantDetail.nickname &&
+                        `(${applicantDetail.nickname})`}
+                    </h3>
+                    <p className="text-muted-foreground text-base">
+                      {getAge(new Date(applicantDetail.birthdate))} |{" "}
+                      {applicantDetail.nationality} |{" "}
+                      {applicantDetail.gender == 1 ? "Male" : "Female"}
+                    </p>
+                    <p className="text-muted-foreground text-base">
+                      {applicantDetail.currentAddress},{" "}
+                      {applicantDetail.country}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-x-3">
+                  <div className="flex flex-col gap-y-1">
+                    {applicantDetail.applicantPhoneNumbers &&
+                      applicantDetail.applicantPhoneNumbers.map(
+                        (phoneNum, index) => {
+                          return (
+                            <div
+                              key={index}
+                              className="flex items-center gap-x-2"
+                            >
+                              <Phone className="h-4 w-4 text-muted-foreground" />
+                              <p className="text-muted-foreground text-sm">
+                                ({phoneNum.countryCode}) {phoneNum.phoneNumber}
+                              </p>
+                            </div>
+                          );
+                        }
+                      )}
+                  </div>
+
+                  <div className="flex items-center gap-x-2 ">
+                    <Mail className="text-muted-foreground" size={18} />
+                    <p className="text-muted-foreground text-base">
+                      {applicantDetail.email}
+                    </p>
+                  </div>
+                </div>
+
+                {/* <Breadcrumb className="mt-3">
+                  <BreadcrumbList>
+                    <BreadcrumbItem>
+                      <div className="flex gap-1  items-center">
+                        <Phone className="text-muted-foreground" size={18} />
+                        <p className="text-muted-foreground text-base">
+                          {applicantData.phone}
+                        </p>
+                      </div>
+                    </BreadcrumbItem>
+                    <BreadcrumbSeparator>
+                      <Slash />
+                    </BreadcrumbSeparator>
+                    <BreadcrumbItem>
+                      <div className="flex gap-1 mt-1 items-center">
+                        <Mail className="text-muted-foreground" size={18} />
+                        <p className="text-muted-foreground text-base">
+                          {applicantData.email}
+                        </p>
+                      </div>
+                    </BreadcrumbItem>
+                  </BreadcrumbList>
+                </Breadcrumb> */}
+                {/* <div className="flex gap-3">
+            <div className="flex gap-1 mt-1 items-center">
+              <Mail className="text-muted-foreground" size={18} />
+              <p className="text-muted-foreground text-base">
+                {applicantData.email}
+              </p>
+            </div>
+
+            <div className="flex gap-1 mt-1 items-center">
+              <MapPin className="text-muted-foreground" size={18} />
+              <p className="text-muted-foreground text-base">
+                {applicantData.address}
+              </p>
+            </div>
+          </div> */}
+              </div>
+
+              <div className="flex flex-col gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() => setIsDownloadSelectionModalOpen(true)}
+                >
+                  <Download />
+                  Download Resume
+                </Button>
+
+                <Button
+                  onClick={() => {
+                    setIsUpdateStatusDialogOpen(true);
+                    setSelectedApplicantToUpdate(applicantDetail.appUserId);
+                  }}
+                >
+                  <Edit />
+                  Update Status
+                </Button>
+              </div>
+            </div>
+
+            <Separator className="my-4" />
+
+            <section className="px-5 flex justify-between items-start ">
+              <div className="w-[100%]">
+                <h3 className="text-xl font-semibold">About Me</h3>
+                <p className="my-3 text-justify text-muted-foreground whitespace-pre-wrap break-words">
+                  <BasicTextEditor
+                    editorVal={applicantDetail.myStrongPoint ?? ""}
+                    readonly={true}
+                    className="h-fit text-justify"
+                  />
+                </p>
+              </div>
+
+              <div></div>
+            </section>
+
+            <Separator className="my-4" />
+
+            <section className="px-5 flex justify-between items-start">
+              <div className="w-[100%]">
+                <h3 className="text-xl font-semibold">Work Experience</h3>
+
+                {applicantDetail.applicantExperiences != null &&
+                  applicantDetail.applicantExperiences.map((experience) => {
+                    return (
+                      <div className="flex items-stretch gap-3 my-3">
+                        <CircleCheck size={20} className="w-8 h-8 shrink-0" />
+                        <div>
+                          <h3 className="text-lg font-semibold">
+                            {experience.position} - {experience.companyName}
+                          </h3>
+                          <p className="text-muted-foreground">
+                            {formatDate(experience.start.toString())} -{" "}
+                            {experience.isStillInRole
+                              ? "Present"
+                              : formatDate(experience.end?.toString() ?? "N/A")}
+                          </p>
+
+                          {/* <p className="my-2 whitespace-pre-wrap break-words">
+                            {experience.description}
+                          </p> */}
+                          <BasicTextEditor
+                            readonly={true}
+                            className="h-fit text-justify"
+                            editorVal={experience.description}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div></div>
+            </section>
+
+            <Separator className="my-4" />
+
+            <section className="px-5 flex justify-between items-start">
+              <div className="w-3/5">
+                <h3 className="text-xl font-semibold">Education</h3>
+
+                {applicantDetail.applicantEducations &&
+                  applicantDetail.applicantEducations.map((education) => {
+                    return (
+                      <div className="flex items-start gap-3 my-3">
+                        <div>
+                          <School size={20} />
+                        </div>
+
+                        <div>
+                          <h3 className="text-lg font-semibold">
+                            {education.university} - {education.level}
+                          </h3>
+                          <h3 className="text-base font-semibold">
+                            {education.course && (
+                              <span>
+                                {education.course} - {education.major}
+                              </span>
+                            )}{" "}
+                          </h3>
+                          <p className="text-muted-foreground">
+                            {education.dateFrom &&
+                              formatDate(education.dateFrom)}{" "}
+                            -{" "}
+                            {education.dateUntil &&
+                              formatDate(education.dateUntil)}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div></div>
+            </section>
+
+            <Separator className="my-4" />
+
+            <section className="px-5 flex justify-between items-start">
+              <div className="flex flex-col gap-y-2 w-[80%]">
+                <h3 className="text-xl font-semibold">Skills</h3>
+
+                <div className="flex items-center flex-wrap gap-3">
+                  {applicantDetail.applicantSkills &&
+                    applicantDetail.applicantSkills.map((skill, index) => {
+                      return (
+                        <Badge key={index} variant="outline" className="">
+                          {skill.mainSkillCategoryName?.toLowerCase() !=
+                          "others"
+                            ? skill.mainSkillCategoryName
+                            : skill.other}
+                        </Badge>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <div></div>
+            </section>
+
+            <Separator className="my-4" />
+
+            <section className="px-5 flex justify-between items-start">
+              <div className="w-3/5">
+                <h3 className="text-xl font-semibold">Languages</h3>
+
+                {applicantDetail.applicantLanguages != null &&
+                  applicantDetail.applicantLanguages.map((language, index) => {
+                    return (
+                      <div className="flex items-start gap-3 my-3" key={index}>
+                        <p className="text-base font-medium text-muted-foreground">
+                          {index + 1}.
+                        </p>
+                        {/* <Languages size={18} /> */}
+                        <div className="flex flex-col">
+                          <h3 className="text-base font-semibold">
+                            {language.languageName}
+                          </h3>
+                          <p className="text-muted-foreground font-semibold text-sm">
+                            Speaking: {language.speakingRating} | Listening:{" "}
+                            {language.listeningRating} | Writing:{" "}
+                            {language.writingRating}
+                          </p>
+                          <p className="text-muted-foreground font-semibold text-sm">
+                            Certification: {language.mainLangCertificateName}{" "}
+                            {language.subLangCertificateName ? (
+                              <span> - {language.subLangCertificateName}</span>
+                            ) : (
+                              "NA"
+                            )}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+
+              <div></div>
+            </section>
+
+            <Separator className="my-4" />
+
+            <ApplicantUploads
+              applicantUploads={
+                applicantDetail.applicantUploads
+                  ? applicantDetail.applicantUploads
+                  : []
+              }
+              onDownloadFile={handleDownloadFile}
+            />
+            {/* <section className="px-5 flex justify-between items-start">
+              <div className="w-3/5">
+                <h3 className="text-xl font-semibold mb-3">Uploaded Files</h3>
+
+                {applicantData.uploadedFiles.map((uploadedFile) => {
+                  return (
+                    <Card className="mb-3">
+                      <CardContent className="py-2 px-3">
+                        <div className="flex justify-between items-center">
+                          <div className="flex items-center gap-3 ">
+                            <Folder size={24} />
+                            <div>
+                              <h3 className="text-lg font-semibold">
+                                {uploadedFile.fileName}
+                              </h3>
+                              <div className="pl-2 flex items-center gap-3">
+                                <p className="text-base text-muted-foreground italic underline">
+                                  {uploadedFile.urlPath}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                          <Button variant="outline">
+                            <Download className="w-4 h-4" /> Download
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </section> */}
+
+            <UpdateApplicantStatusDialog
+              isOpen={isUpdateStatusDialogOpen}
+              onOpenChange={setIsUpdateStatusDialogOpen}
+              jobId={jobId}
+              applicantIdToUpdate={applicantDetail.appUserId}
+              jobTitle={jobTitle}
+            />
+
+            <DownloadSelectionDialog
+              isOpen={isDownloadSelectionModalOpen}
+              onOpenChange={setIsDownloadSelectionModalOpen}
+              onSelectDownloadOption={handleDownloadResume}
+              selectedOption={resumeToDownloadOption}
+              isDownloading={downloadResumeMutation.isPending}
+            />
+          </ScrollArea>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default ApplicantDetailModal;
